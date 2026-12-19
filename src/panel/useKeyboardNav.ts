@@ -8,6 +8,7 @@ export function useKeyboardNav() {
     function onKey(e: KeyboardEvent) {
       // Don't steal keys while the user is typing in a field.
       const el = e.target as HTMLElement | null
+      if (el?.closest("dialog")) return
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) {
         return
       }

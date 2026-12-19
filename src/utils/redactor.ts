@@ -16,26 +16,38 @@ const SENSITIVE_HEADERS = new Set([
 
 // Parameter / JSON key names that look sensitive.
 const SENSITIVE_KEY =
-  /(token|secret|password|passwd|authorization|api[-_]?key|apikey|session|cookie|credential)/i
+  /(token|secret|password|passwd|authorization|api[-_]?key|apikey|session|cookie|credential|device|phone|email|id_?card|ssn|bank_?card|(^|_)pwd$|^otp$|^verification_?code$)/i
 
 export function redactHeaders(headers: Header[]): Header[] {
   return headers.map((h) =>
-    SENSITIVE_HEADERS.has(h.name.toLowerCase()) ? { ...h, value: REDACTED } : h,
+    SENSITIVE_HEADERS.has(h.name.toLowerCase()) || SENSITIVE_KEY.test(h.name)
+      ? { name: h.name, value: REDACTED }
+      : { name: h.name, value: redactParamString(h.value) },
   )
 }
 
 // For HAR "queryString" arrays: [{ name, value }]
 export function redactParams(params: Header[]): Header[] {
-  return params.map((p) => (SENSITIVE_KEY.test(p.name) ? { ...p, value: REDACTED } : p))
+  return params.map((p) => ({ name: p.name, value: SENSITIVE_KEY.test(p.name) ? REDACTED : redactParamString(p.value) }))
 }
 
 // Matches key=value pairs in a URL query or a form-encoded body.
 const PARAM = /([?&]|^)([^=&#?]+)=([^&#]*)/g
 
 export function redactParamString(text: string): string {
-  return text.replace(PARAM, (match, sep: string, key: string) =>
-    SENSITIVE_KEY.test(key) ? `${sep}${key}=${REDACTED}` : match,
-  )
+  return text.replace(PARAM, (match, sep: string, key: string, value: string) => {
+    // A redirect or landing page URL can have its own query, even when percent-encoded.
+    const decoded = safeDecode(value)
+    if (SENSITIVE_KEY.test(safeDecode(key)) ||
+        (decoded.includes('?') && SENSITIVE_KEY.test(decoded))) {
+      return `${sep}${key}=${REDACTED}`
+    }
+    return match
+  })
+}
+
+function safeDecode(key: string) {
+  try { return decodeURIComponent(key) } catch { return key }
 }
 
 export function redactUrl(url: string): string {
@@ -53,7 +65,7 @@ export function redactJson(value: unknown): unknown {
       ]),
     )
   }
-  return value
+  return typeof value === 'string' && value.includes('?') ? redactParamString(value) : value
 }
 
 // Redacts a body. JSON is parsed and pretty-printed; form data is handled

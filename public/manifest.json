@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "API Detective",
+  "name": "WL Network",
   "version": "0.2.0",
-  "description": "Understand every API request. Debug every response.",
+  "description": "Inspect WL mini RPC calls and GL request metadata in Chrome DevTools.",
   "devtools_page": "devtools.html",
   "permissions": [
     "storage"

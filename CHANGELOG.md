@@ -20,3 +20,12 @@ First public release.
 ## 0.2.0
 
 - Performance insights dialog
+
+## Unreleased — WL Network
+
+- Renamed the DevTools panel to WL Network and added configurable DEV, TEST and PROD origins.
+- Filter requests before storing them. Capture metadata for POST `/gl/api` and optionally inspect GET and POST `/mini/` calls.
+- Show the service, command, AppID, business parameters, trace ID and business errors alongside HTTP status.
+- Add filters for business failures, unknown results and slow requests.
+- Redact sensitive fields before display and export, and remove the cache of raw network entries.
+- Add an offline preview with synthetic requests and automated tests for WL capture and parsing.

@@ -1,8 +1,7 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import type { CapturedRequest } from '../types'
 import { compareJson, diffHeaders, type DiffEntry, type DiffResult, type DiffType } from '../utils/diff'
 import { formatBytes, statusColor } from '../utils/format'
-import { loadResponseBody } from '../utils/parser'
 import CopyButton from './components/CopyButton'
 import { useStore } from './store'
 
@@ -16,18 +15,6 @@ function preview(v: unknown): string {
   const s = JSON.stringify(v)
   if (s === undefined) return 'undefined'
   return s.length > 160 ? `${s.slice(0, 160)}...` : s
-}
-
-// Loads a request's body once, the first time it is needed.
-function useEnsureBody(r: CapturedRequest | undefined) {
-  const setBody = useStore((s) => s.setBody)
-  const id = r?.id
-  const status = r?.body.status
-  useEffect(() => {
-    if (!id || status !== 'idle') return
-    setBody(id, { status: 'loading' })
-    loadResponseBody(id).then((body) => setBody(id, body))
-  }, [id, status, setBody])
 }
 
 type BodyCompare =
@@ -117,8 +104,6 @@ export default function CompareView() {
   const a = useStore((s) => s.requests.find((r) => r.id === s.compareIds[0]))
   const b = useStore((s) => s.requests.find((r) => r.id === s.compareIds[1]))
 
-  useEnsureBody(a)
-  useEnsureBody(b)
 
   const body = useMemo(() => (a && b ? compareBodies(a, b) : null), [a, b])
   const headerDiff = useMemo(

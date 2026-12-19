@@ -1,22 +1,12 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { CapturedRequest } from '../types'
-import { analyzeRequest, topSeverity, type Severity } from '../utils/analyzer'
 import { filterRequests } from '../utils/filter'
-import { statusColor } from '../utils/format'
+import { statusColor, formatBytes } from '../utils/format'
+import { hasBusinessError } from '../utils/wl'
 import { useStore } from './store'
 
-const DOT: Record<Severity, string> = {
-  error: 'bg-red-400',
-  warning: 'bg-yellow-400',
-  info: 'bg-blue-400',
-}
-
-// memo: a row only re-renders when its own data or selection changes.
 const Row = memo(function Row({
-  r,
-  selected,
-  compareLabel,
-  onSelect,
+  r, selected, compareLabel, onSelect,
 }: {
   r: CapturedRequest
   selected: boolean
@@ -24,38 +14,32 @@ const Row = memo(function Row({
   onSelect: (id: string) => void
 }) {
   const ref = useRef<HTMLButtonElement>(null)
-  const severity = useMemo(() => topSeverity(analyzeRequest(r)), [r])
-
-  // Keep the selected row visible when navigating with the keyboard.
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [selected])
-
+  const w = r.wl
+  if (!w) return null
+  const bad = hasBusinessError(w)
+  const slow = r.time >= 1000
   return (
-    <button
-      ref={ref}
-      onClick={() => onSelect(r.id)}
-      className={`block w-full border-b border-white/5 px-3 py-1.5 text-left hover:bg-white/5 ${
-        selected ? 'bg-white/10' : ''
-      }`}
-    >
-      <div className="flex items-center gap-2 font-mono text-xs">
-        {compareLabel && (
-          <span className="rounded bg-green-500/20 px-1.5 font-semibold text-green-300">
-            {compareLabel}
-          </span>
-        )}
-        <span className="w-12 text-gray-400">{r.method}</span>
-        <span className={`w-8 ${statusColor(r.status)}`}>{r.status}</span>
-        {severity && (
-          <span className={`h-2 w-2 rounded-full ${DOT[severity]}`} title={`Has ${severity} findings`} />
-        )}
-        <span className="ml-auto text-gray-500">{r.time} ms</span>
-      </div>
-      <div className="truncate text-xs" title={r.url}>
-        {r.path}
-      </div>
-      <div className="truncate text-[11px] text-gray-500">{r.host}</div>
+    <button ref={ref} onClick={() => onSelect(r.id)} aria-pressed={selected}
+      className="rpc-row rpc-columns" title={[w.command, w.message, r.host, w.trace].filter(Boolean).join(' · ')}>
+      <span className="rpc-name">
+        <span className="rpc-top">
+          {compareLabel && <b>{compareLabel}</b>}
+          <strong>{w.command.replace(/^NA\./, '')}</strong>
+        </span>
+        <small><b className={r.method === 'GET' ? 'get' : 'post'}>{r.method}</b> {w.service} <span>·</span> {w.appId ?? w.appCode ?? w.protocol}</small>
+      </span>
+      <span className={'env-cell env-' + w.env}>{w.env}</span>
+      <span className={statusColor(r.status)}>{r.status || 'ERR'}</span>
+      <span className={bad ? 'bad-code' : w.code === 0 ? 'good-code' : 'dim'}>
+        {w.code ?? (r.body.status === 'loading' ? '…' : '—')}
+      </span>
+      <span className="size-cell">{r.responseSize < 0 ? '—' : formatBytes(r.responseSize)}</span>
+      <span className={slow ? 'duration slow' : 'duration'}>{r.time} ms
+        <i style={{ width: Math.min(100, Math.max(2, r.time / 10)) + '%' }} />
+      </span>
     </button>
   )
 })
@@ -69,35 +53,24 @@ export default function RequestList() {
   const compareMode = useStore((s) => s.compareMode)
   const compareIds = useStore((s) => s.compareIds)
   const toggleCompareId = useStore((s) => s.toggleCompareId)
-
+  const mini = useStore((s) => s.scope.mini)
   const visible = useMemo(() => filterRequests(requests, filters), [requests, filters])
 
-  if (requests.length === 0) {
-    return (
-      <div className="space-y-2 p-4 text-xs text-gray-500">
-        <p className="text-sm text-gray-300">{recording ? 'Waiting for requests...' : 'Recording is paused.'}</p>
-        <p>Reload the inspected page while DevTools is open to capture its requests.</p>
-        <p>Tip: use the arrow keys to move through the list.</p>
-      </div>
-    )
-  }
-  if (visible.length === 0) {
-    return <p className="p-4 text-xs text-gray-500">No requests match your filters.</p>
-  }
-
-  // In compare mode a click picks A/B. Otherwise it opens the details.
-  const onSelect = compareMode ? toggleCompareId : select
-
-  return (
-    <>
-      {visible.map((r) => {
-        const index = compareIds.indexOf(r.id)
-        const label = compareMode && index >= 0 ? (index === 0 ? 'A' : 'B') : null
-        const selected = compareMode ? label !== null : r.id === selectedId
-        return (
-          <Row key={r.id} r={r} selected={selected} compareLabel={label} onSelect={onSelect} />
-        )
-      })}
-    </>
-  )
+  return <div className="rpc-table">
+    <div className="rpc-columns headings">
+      <span>API / Service</span><span className="env-cell">Env</span>
+      <span>HTTP</span><span>业务码</span><span className="size-cell">Size</span><span>Time</span>
+    </div>
+    {!requests.length ? <div className="empty">
+      <strong>{recording ? '等待 WL 请求' : '已暂停采集'}</strong>
+      <p>{recording ? '在「采集范围」确认站点，再刷新被调试页面。' : '点击顶部的继续按钮恢复采集。'}</p>
+      <code>{mini ? 'GET / POST  /mini/…    ·    ' : ''}POST  /gl/api</code>
+    </div> : !visible.length ? <div className="empty">没有匹配的请求，请调整筛选条件。</div> : null}
+    {visible.map((r) => {
+      const index = compareIds.indexOf(r.id)
+      const label = compareMode && index >= 0 ? (index === 0 ? 'A' : 'B') : null
+      return <Row key={r.id} r={r} selected={compareMode ? label !== null : r.id === selectedId}
+        compareLabel={label} onSelect={compareMode ? toggleCompareId : select} />
+    })}
+  </div>
 }

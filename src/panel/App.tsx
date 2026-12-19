@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { buildHar, buildJsonExport, downloadFile, exportFilename } from '../utils/export'
-import { filterRequests } from '../utils/filter'
+import { failed, filterRequests } from '../utils/filter'
+import ScopeDialog from './ScopeDialog'
+import { formatBytes } from '../utils/format'
 import CompareView from './CompareView'
 import Resizer from './components/Resizer'
 import DocsDialog from './DocsDialog'
@@ -19,6 +21,9 @@ export default function App() {
   useKeyboardNav()
 
   const bodyRef = useRef<HTMLDivElement>(null)
+  const [configOpen, setConfigOpen] = useState(false)
+  const settingsLoaded = useStore((s) => s.settingsLoaded)
+  const selectedId = useStore((s) => s.selectedId)
   const [docsOpen, setDocsOpen] = useState(false)
   const [insightsOpen, setInsightsOpen] = useState(false)
 
@@ -43,73 +48,52 @@ export default function App() {
     downloadFile(exportFilename('har'), buildHar(visible), 'application/json')
   }
 
+  const split = compareMode || visible.some(r => r.id === selectedId)
+  const errors = visible.filter(failed).length
+  const slow = visible.filter(r => r.time >= 1000).length
+  const bytes = visible.reduce((n,r) => n + Math.max(0, r.responseSize), 0)
+
   return (
-    <div className="flex h-screen flex-col text-sm">
-      {/* Toolbar */}
-      <div className="flex items-center gap-2 border-b border-white/10 p-2">
-        <span className="font-semibold">API Detective</span>
-        <button
-          onClick={toggleRecording}
-          className={`rounded px-3 py-1 ${recording ? 'bg-red-500/20 text-red-400' : 'bg-white/10'}`}
-        >
-          {recording ? '● Recording' : 'Paused'}
-        </button>
-        <button onClick={clear} className="rounded bg-white/10 px-3 py-1">
-          Clear
-        </button>
-        <button
-          onClick={toggleCompareMode}
-          className={`rounded px-3 py-1 ${
-            compareMode ? 'bg-green-500/20 text-green-300' : 'bg-white/10 hover:bg-white/20'
-          }`}
-        >
-          {compareMode ? 'Exit compare' : 'Compare'}
-        </button>
-        <button
-          onClick={() => setInsightsOpen(true)}
-          disabled={!canExport}
-          className="rounded bg-white/10 px-3 py-1 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Insights
-        </button>
-        <button
-          onClick={() => setDocsOpen(true)}
-          disabled={!canExport}
-          className="rounded bg-white/10 px-3 py-1 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Docs
-        </button>
-
-        <div className="ml-auto flex items-center gap-2">
-          <span className="text-xs text-gray-500">Export ({visible.length})</span>
-          <button
-            onClick={exportJson}
-            disabled={!canExport}
-            className="rounded bg-white/10 px-3 py-1 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            JSON
-          </button>
-          <button
-            onClick={exportHar}
-            disabled={!canExport}
-            className="rounded bg-white/10 px-3 py-1 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            HAR
-          </button>
+    <div className="workspace flex h-screen flex-col text-sm">
+      <header className="toolbar">
+        <div className="brand">
+          <svg width="25" height="21" viewBox="0 0 25 21" fill="none" aria-hidden="true">
+            <path d="M1 5l5 12 6-13 5 13 6-13" stroke="currentColor" strokeWidth="3" strokeLinejoin="round"/>
+          </svg>WL Network
         </div>
-      </div>
-
+        <button className="rec" aria-pressed={recording} disabled={!settingsLoaded} onClick={toggleRecording}>
+          <i/>{recording ? '录制中' : '继续'}
+        </button>
+        <button onClick={clear}>清空</button>
+        <button disabled={!settingsLoaded} onClick={() => setConfigOpen(true)}>采集范围</button>
+        <span className="rule" />
+        <button aria-pressed={compareMode} onClick={toggleCompareMode}>{compareMode ? '退出对比' : '对比'}</button>
+        <button disabled={!canExport} onClick={() => setInsightsOpen(true)}>分析</button>
+        <button disabled={!canExport} onClick={() => setDocsOpen(true)}>文档</button>
+        <div className="exports">
+          <span>导出</span>
+          <button disabled={!canExport} onClick={exportJson}>JSON</button>
+          <button disabled={!canExport} onClick={exportHar}>HAR</button>
+        </div>
+      </header>
       <FilterBar />
-
-      {/* Resizable list + details (or comparison) */}
-      <div ref={bodyRef} className="flex min-h-0 flex-1">
-        <aside style={{ width: `${sidebarWidth}%` }} className="min-w-[200px] shrink-0 overflow-auto">
+      <div ref={bodyRef} className="panes flex min-h-0 flex-1">
+        <aside style={{ width: split ? sidebarWidth + '%' : '100%' }}>
           <RequestList />
         </aside>
-        <Resizer containerRef={bodyRef} />
-        <main className="min-w-0 flex-1">{compareMode ? <CompareView /> : <RequestDetails />}</main>
+        {split && <>
+          <Resizer containerRef={bodyRef} />
+          <main className="min-w-0 flex-1">{compareMode ? <CompareView /> : <RequestDetails />}</main>
+        </>}
       </div>
-
+      <footer className="stats">
+        <span><b>{visible.length}</b> / {requests.length} 请求</span>
+        <span className={errors ? 'bad-code' : ''}>{errors} 失败</span>
+        <span className={slow ? 'slow' : ''}>{slow} 慢请求</span>
+        <span>{formatBytes(bytes)}</span>
+        <span className="ml-auto">↑ ↓ 切换 · Esc 收起</span>
+      </footer>
+      {configOpen && <ScopeDialog close={() => setConfigOpen(false)} />}
       {docsOpen && <DocsDialog onClose={() => setDocsOpen(false)} />}
       {insightsOpen && <InsightsDialog onClose={() => setInsightsOpen(false)} />}
     </div>

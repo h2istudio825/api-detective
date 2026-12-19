@@ -13,9 +13,13 @@ export function useSettingsPersistence() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const unsubscribe = useStore.subscribe((s, prev) => {
       // Don't overwrite saved settings before they have been loaded.
-      if (!s.settingsLoaded) return
+      if (!s.settingsLoaded || !prev.settingsLoaded) return
+      if (s.scope !== prev.scope) {
+        clearTimeout(timer)
+        return
+      }
       if (
-        s.filters === prev.filters &&
+        s.filters.status === prev.filters.status && s.filters.methods === prev.filters.methods &&
         s.sidebarWidth === prev.sidebarWidth &&
         s.recording === prev.recording
       ) {
@@ -24,8 +28,8 @@ export function useSettingsPersistence() {
       // Wait until the user stops typing or dragging before saving.
       clearTimeout(timer)
       timer = setTimeout(() => {
-        const { filters, sidebarWidth, recording } = useStore.getState()
-        saveSettings({ filters, sidebarWidth, recording })
+        const { filters, sidebarWidth, recording, scope } = useStore.getState()
+        saveSettings({ filters, sidebarWidth, recording, scope }).catch(() => console.warn('WL Network could not save preferences.'))
       }, 400)
     })
 

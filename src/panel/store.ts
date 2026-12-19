@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { BodyState, CapturedRequest } from '../types'
-import { clearEntries, deleteEntry } from '../utils/entryCache'
+import { responseInfo, type Scope } from '../utils/wl'
 import { DEFAULT_FILTERS, type Filters, type StatusFilter } from '../utils/filter'
 import { DEFAULT_SETTINGS, type Settings } from '../utils/settings'
 
@@ -8,6 +8,8 @@ import { DEFAULT_SETTINGS, type Settings } from '../utils/settings'
 const MAX_REQUESTS = 1000
 
 interface State {
+  scope: Scope
+  setScope: (scope: Scope) => void
   requests: CapturedRequest[]
   selectedId: string | null
   recording: boolean
@@ -32,6 +34,8 @@ interface State {
 }
 
 export const useStore = create<State>((set) => ({
+  scope: DEFAULT_SETTINGS.scope,
+  setScope: (scope) => set({ scope, requests: [], selectedId: null, compareIds: [] }),
   requests: [],
   selectedId: null,
   recording: DEFAULT_SETTINGS.recording,
@@ -45,8 +49,7 @@ export const useStore = create<State>((set) => ({
     set((s) => {
       const next = [...s.requests, r]
       if (next.length > MAX_REQUESTS) {
-        const dropped = next.splice(0, next.length - MAX_REQUESTS)
-        dropped.forEach((d) => deleteEntry(d.id))
+        next.splice(0, next.length - MAX_REQUESTS)
       }
       return { requests: next }
     }),
@@ -55,11 +58,10 @@ export const useStore = create<State>((set) => ({
 
   setBody: (id, body) =>
     set((s) => ({
-      requests: s.requests.map((r) => (r.id === id ? { ...r, body } : r)),
+      requests: s.requests.map((r) => (r.id === id ? { ...r, body, wl: r.wl && responseInfo(r.wl, body) } : r)),
     })),
 
   clear: () => {
-    clearEntries()
     set({ requests: [], selectedId: null, compareIds: [] })
   },
 
@@ -84,6 +86,7 @@ export const useStore = create<State>((set) => ({
 
   applySettings: (settings) =>
     set({
+      scope: settings.scope,
       filters: settings.filters,
       sidebarWidth: settings.sidebarWidth,
       recording: settings.recording,

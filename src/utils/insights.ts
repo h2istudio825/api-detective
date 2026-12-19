@@ -1,3 +1,4 @@
+import { failed as isFailed } from './filter'
 import type { CapturedRequest, Timings } from '../types'
 import { SLOW_MS } from './analyzer'
 import { groupEndpoints } from './docs'
@@ -69,7 +70,7 @@ export function dominantPhase(t: Timings): PhaseShare | null {
 
 const ms = (r: CapturedRequest) => Math.max(r.time, 0)
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
-const isFailed = (r: CapturedRequest) => r.status === 0 || r.status >= 400
+
 
 // Nearest-rank percentile of an already sorted list.
 function percentile(sorted: number[], p: number): number {

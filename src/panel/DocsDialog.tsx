@@ -2,19 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { buildDocs, groupEndpoints, isApiRequest } from '../utils/docs'
 import { downloadFile, exportFilename } from '../utils/export'
 import { filterRequests } from '../utils/filter'
-import { loadResponseBody } from '../utils/parser'
 import CopyButton from './components/CopyButton'
 import { useStore } from './store'
-
-// Only these response types are worth reading for examples.
-const READABLE = /json|xml|text\/plain/i
-const MAX_BODY_LOADS = 300
 
 export default function DocsDialog({ onClose }: { onClose: () => void }) {
   const requests = useStore((s) => s.requests)
   const filters = useStore((s) => s.filters)
   const [apiOnly, setApiOnly] = useState(true)
-  const [loading, setLoading] = useState(false)
 
   // Document what the user currently sees (respects the filters).
   const selected = useMemo(() => {
@@ -25,30 +19,7 @@ export default function DocsDialog({ onClose }: { onClose: () => void }) {
   const markdown = useMemo(() => buildDocs(selected), [selected])
   const endpointCount = useMemo(() => groupEndpoints(selected).length, [selected])
 
-  // Read response bodies that haven't been read yet, so examples appear.
-  useEffect(() => {
-    let cancelled = false
-    const { requests, filters, setBody } = useStore.getState()
-    const todo = filterRequests(requests, filters)
-      .filter((r) => (!apiOnly || isApiRequest(r)) && r.body.status === 'idle' && READABLE.test(r.responseMimeType))
-      .slice(0, MAX_BODY_LOADS)
-    if (todo.length === 0) return
-
-    setLoading(true)
-    Promise.all(
-      todo.map(async (r) => {
-        const body = await loadResponseBody(r.id)
-        if (!cancelled) setBody(r.id, body)
-      }),
-    ).finally(() => {
-      if (!cancelled) setLoading(false)
-    })
-
-    return () => {
-      cancelled = true
-      setLoading(false)
-    }
-  }, [apiOnly])
+  const loading = selected.some((r) => r.body.status === 'loading')
 
   // Esc closes the dialog (and doesn't also clear the list selection).
   useEffect(() => {

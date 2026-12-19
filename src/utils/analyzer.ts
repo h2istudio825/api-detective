@@ -1,3 +1,4 @@
+import { hasBusinessError } from './wl'
 import type { CapturedRequest } from '../types'
 
 // ---------- HTTP status explanations (unchanged from Milestone 2) ----------
@@ -84,6 +85,9 @@ const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2
 export function analyzeRequest(r: CapturedRequest): Finding[] {
   const out: Finding[] = []
 
+  if (hasBusinessError(r.wl)) {
+    out.push({ id: 'business', severity: 'error', message: `WL ${r.wl?.code} · ${r.wl?.message || '业务错误'}` })
+  }
   if (r.status === 0) {
     out.push({ id: 'no-response', severity: 'error', message: 'No response received (blocked, offline, or cancelled).' })
   } else if (r.status >= 500) {

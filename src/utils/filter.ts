@@ -1,9 +1,11 @@
-export const METHODS = ['GET', 'POST', 'PUT', 'DELETE'] as const
+import { hasBusinessError, type WlInfo } from './wl'
 
-export type StatusFilter = 'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'failed'
+export const METHODS = ['GET', 'POST'] as const
+export const STATUS_FILTERS = ['all', '2xx', '3xx', '4xx', '5xx', 'failed', 'success', 'business', 'unknown', 'slow'] as const
+export type StatusFilter = typeof STATUS_FILTERS[number]
 
 export interface Filters {
-  methods: string[] // empty = all methods
+  methods: string[]
   status: StatusFilter
   search: string
 }
@@ -14,27 +16,30 @@ export function isFiltering(f: Filters): boolean {
   return f.methods.length > 0 || f.status !== 'all' || f.search.trim() !== ''
 }
 
-function matchesStatus(status: number, filter: StatusFilter): boolean {
+type Row = { method: string; status: number; url: string; wl?: WlInfo; time?: number }
+export const failed = (r: Row) => r.status === 0 || r.status >= 400 || hasBusinessError(r.wl)
+
+function matchesStatus(r: Row, filter: StatusFilter): boolean {
   switch (filter) {
-    case '2xx': return status >= 200 && status < 300
-    case '3xx': return status >= 300 && status < 400
-    case '4xx': return status >= 400 && status < 500
-    case '5xx': return status >= 500
-    case 'failed': return status === 0 || status >= 400
-    default: return true
+    case 'success': return r.status >= 200 && r.status < 300 && r.wl?.code === 0
+    case 'business': return hasBusinessError(r.wl)
+    case 'unknown': return r.wl?.code === undefined
+    case 'slow': return (r.time ?? 0) >= 1000
+    case 'failed': return failed(r)
+    case 'all': return true
+    default: return Math.floor(r.status / 100) === Number(filter[0])
   }
 }
 
-export function filterRequests<T extends { method: string; status: number; url: string }>(
-  list: T[],
-  f: Filters,
-): T[] {
+export function filterRequests<T extends Row>(list: T[], f: Filters): T[] {
   if (!isFiltering(f)) return list
   const q = f.search.trim().toLowerCase()
-  return list.filter(
-    (r) =>
-      (f.methods.length === 0 || f.methods.includes(r.method.toUpperCase())) &&
-      matchesStatus(r.status, f.status) &&
-      (q === '' || r.url.toLowerCase().includes(q)),
-  )
+  return list.filter((r) => {
+    if (f.methods.length && !f.methods.includes(r.method.toUpperCase())) return false
+    if (!matchesStatus(r, f.status)) return false
+    if (!q) return true
+    const w = r.wl
+    return [r.url, w?.service, w?.command, w?.appId, w?.env, w?.code, w?.message, w?.trace]
+      .some((v) => v != null && String(v).toLowerCase().includes(q))
+  })
 }

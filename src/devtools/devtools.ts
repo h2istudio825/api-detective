@@ -1,2 +1,2 @@
 // Runs when DevTools opens. Registers our custom tab.
-chrome.devtools.panels.create('API Detective', '', 'panel.html')
+chrome.devtools.panels.create('WL Network', '', 'panel.html')

@@ -6,10 +6,11 @@ export function buildJsonExport(requests: CapturedRequest[]): string {
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      tool: 'API Detective',
+      tool: 'WL Network',
       note: 'Sensitive values were redacted at capture time.',
       count: requests.length,
       requests: requests.map((r) => ({
+        wl: r.wl,
         method: r.method,
         url: r.url,
         status: r.status,
@@ -48,7 +49,7 @@ export function buildHar(requests: CapturedRequest[]): string {
   const har = {
     log: {
       version: '1.2',
-      creator: { name: 'API Detective', version: '0.1.0' },
+      creator: { name: 'WL Network', version: '0.2.0' },
       entries: requests.map((r) => {
         const body = r.body.status === 'ready' ? r.body.text : undefined
         return {
@@ -108,5 +109,5 @@ export function downloadFile(filename: string, content: string, mimeType: string
 
 export function exportFilename(ext: string): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  return `api-detective-${stamp}.${ext}`
+  return `wl-network-${stamp}.${ext}`
 }

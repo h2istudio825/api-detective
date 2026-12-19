@@ -1,81 +1,43 @@
-# API Detective
+# WL Network
 
-> Understand every API request. Debug every response.
+基于 [API Detective](https://github.com/OmkarMadchetti5758/api-detective) 的 Chrome DevTools 面板。在本地识别 WL 的请求和业务状态，无需改动 conn 或前端 SDK。
 
-API Detective is a Chrome DevTools panel for inspecting and debugging API
-requests. It runs entirely in your browser: **no data ever leaves your machine.**
+## 在 Chrome 中试用
 
-![CI](https://github.com/OmkarMadchetti5758/api-detective/actions/workflows/ci.yml/badge.svg)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
+1. 已有构建包时，解压到固定目录。使用源码时，建议使用 Node.js 24，在项目根目录运行 `npm ci` 和 `npm run build`。
+2. 打开 `chrome://extensions/`，开启开发者模式。选择「加载已解压的扩展程序」，指向包含 `manifest.json` 的目录，源码构建时选 `dist/`。
+3. 在目标页面重新打开 DevTools，选择 **WL Network**。在「采集范围」中核对 **API 请求的来源**，然后刷新目标页面。保存新范围会清空当前列表。
+4. 试试搜索 `GetFrontCfgV2` 或 `ReportPackVisit`。点击记录查看详情，按 ↑ 和 ↓ 切换，按 Esc 收起。
 
-## Features
+想先离线体验，可在构建后运行 `node scripts/preview.mjs`，打开 `dist-ssr/preview.html`。预览只使用模拟数据，刷新即可重置。模拟接口和调试代码不会打入扩展。
 
-- Live request capture inside a custom DevTools tab
-- Request details: Overview, Headers, Payload, Response, Timing
-- JSON explorer: collapsible tree, syntax colors, search, copy any value
-- Filters: method, status group, URL search
-- Response analyzer: failed requests, empty or malformed JSON, slow and large responses, plain-English HTTP error explanations
-- Export to JSON or HAR (importable in Chrome's Network tab)
-- Resizable layout, keyboard navigation, saved filters
-- API docs generator: turns captured requests into a Markdown document (endpoints, parameters, example responses)
-- Schema detection: generate a TypeScript interface or JSON Schema from any JSON response (and from many responses merged, in the generated docs)
-- Performance insights: slowest requests (and where the time went), slowest endpoints, largest responses, repeated GET requests, uncompressed text responses and a per-host summary
+## 采集范围
 
-## Privacy and security
+| 环境 | 默认 API 来源 |
+| --- | --- |
+| DEV | `http://localhost:3000`、`http://127.0.0.1:3000` |
+| TEST | 留空，按需填写 |
+| PROD | `https://luckyfizz.com` |
 
-- Everything is processed locally. There is no backend and no network calls.
-- Authorization headers, cookies, and token/password-like fields are **redacted at capture time**, before they are displayed or exported.
-- Recording can be paused, and captured data can be cleared at any time.
-- The only permission requested is `storage`, used to save your filter settings. Captured requests are never saved to disk.
+按协议、主机和端口精确匹配。每行一个来源，不填路径或通配符。扩展通过 DevTools 接收当前标签页已完成的网络事件，先过滤再读取响应和存入列表。
 
-> Redaction is based on header and key names. Secrets hidden inside ordinary-looking values will not be detected. Review exports before sharing them.
+- 默认兼容 GET 和 POST 的 `/mini/_<App编码>/<服务>`，需有 `_func`。例如 `/mini/_gizW/front?_func=NA.GetFrontCfgV2&keys=ReportConfig` 对应 AppID 20001。详情显示完整方法名、GET 业务参数、POST 和响应的 `_param`、Trace ID 和业务错误。
+- HTTP 和业务状态独立显示。非零 `_errno` 计入失败。省略 `_errno` 时，只有识别到 `_param` 或匹配的 `_func` 且无错误信息才推断为 0。空响应、截断响应和未识别的内容显示未知。
+- POST `/gl/api` 仅显示元数据，跳过请求体和响应体。关闭「兼容 /mini/」即可只观察这个入口。当前版本没有解密功能。
+- 仅在面板加载后采集，保留最近 1000 条。正文展示上限为格式化后 100 万字符。配置存入 Chrome 本地扩展存储，列表和搜索词不会自动持久化。
+- Cookie、Token、设备标识等常见敏感字段按名称脱敏。复制的 cURL 也使用脱敏值。未识别的字段仍可能含有隐私信息，分享导出文件前请复核。
 
-## Screenshots
+## 开发验证
 
-![Main panel](docs/panel.png)
-![JSON explorer](docs/json-tree.png)
-![API Filters](docs/filters.png)
-![API timing](docs/timing.png)
-![Headers panel](docs/headers.png)
-![Same API difference](docs/diff.png)
-![Downloadable .md file](docs/docs.png)
-![Response Schema view](docs/schemaView.png)
-![API insights](docs/insights.png)
-
-## Install from a release (no build needed)
-
-1. Download `api-detective-vX.Y.Z.zip` from the [Releases](../../releases) page.
-2. Unzip it into a folder.
-3. Open `chrome://extensions` and turn on **Developer mode**.
-4. Click **Load unpacked** and select the unzipped folder.
-5. Open DevTools (F12) and click the **API Detective** tab.
-
-## Install (development)
-
-Requirements: Node.js 18 or newer, Google Chrome.
-
-```bash
-git clone https://github.com/OmkarMadchetti5758/api-detective.git
-cd api-detective
-npm install
+```sh
+npm run lint
+npm test
 npm run build
+npm run check-version
+npm run check-dist
 ```
 
-1. Open `chrome://extensions`
-2. Turn on **Developer mode**
-3. Click **Load unpacked** and select the `dist` folder
-4. Open any website, press **F12**, and click the **API Detective** tab
-5. Reload the page to start capturing
-
-During development, run `npm run build -- --watch`. After each rebuild, click the
-reload icon on the extension card and reopen DevTools.
-
-## Scripts
-
-| Command | What it does |
-|---|---|
-| `npm run build` | Type-check and build into `dist/` |
-| `npm test` | Run unit tests (Vitest) |
+修改源码后重新构建，在扩展管理页重新加载插件，再重新打开 DevTools。
 
 ## Tech stack
 
@@ -91,27 +53,6 @@ src/
 public/        manifest.json and icons
 ```
 
-## How it works
-
-1. `devtools.html` registers the panel when DevTools opens.
-2. `chrome.devtools.network.onRequestFinished` delivers each request.
-3. The parser redacts sensitive data and stores a clean copy in a Zustand store.
-4. Response bodies are read lazily (small JSON/text is read immediately), then redacted.
-
-## Known limitations
-
-- Captures only while DevTools is open.
-- Chrome may drop response bodies after navigation, so some bodies show as unavailable.
-- Bodies over 1 MB are truncated; binary bodies are not shown.
-- Redaction is name-based.
-
-## Roadmap
-
-- Response comparison
-- JSON schema detection and API documentation generation
-- Performance insights
-- AI-powered error explanations (would require an optional backend)
-
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

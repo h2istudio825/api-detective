@@ -1,13 +1,9 @@
-import type { BodyState, CapturedRequest, HarEntry, Timings } from '../types'
-import { getBody, getEntry, saveBody, saveEntry } from './entryCache'
+import type { BodyState, CapturedRequest, HarEntry, Header, Timings } from '../types'
+import type { WlInfo } from './wl'
 import { redactHeaders, redactParams, redactText, redactUrl } from './redactor'
 
 // Bodies longer than this are cut off to keep the UI fast.
 const MAX_BODY_CHARS = 1_000_000
-
-// Only these content types are read immediately (keeps memory low).
-const PREFETCH_TYPES = /json|xml|text\/plain|x-www-form-urlencoded/i
-const PREFETCH_MAX_BYTES = 500_000
 
 function limit(text: string) {
   return text.length > MAX_BODY_CHARS
@@ -30,7 +26,7 @@ function normaliseTimings(t: Partial<Timings> | undefined): Timings {
 
 // Reads one response body from Chrome. Never throws: always resolves
 // with a BodyState the UI can show.
-function readBody(entry: HarEntry): Promise<BodyState> {
+export function readBody(entry: HarEntry): Promise<BodyState> {
   return new Promise((resolve) => {
     try {
       entry.getContent((content, encoding) => {
@@ -47,6 +43,10 @@ function readBody(entry: HarEntry): Promise<BodyState> {
           return
         }
         const redacted = redactText(content, entry.response.content?.mimeType ?? '')
+        if (!redacted.isJson) {
+          resolve({ status: 'unavailable', reason: 'Non-JSON response hidden.' })
+          return
+        }
         const limited = limit(redacted.text)
         resolve({
           status: 'ready',
@@ -55,24 +55,23 @@ function readBody(entry: HarEntry): Promise<BodyState> {
           truncated: limited.truncated,
         })
       })
-    } catch (err) {
-      resolve({ status: 'unavailable', reason: `Could not read the body: ${String(err)}` })
+    } catch {
+      resolve({ status: 'unavailable', reason: 'Could not read the body.' })
     }
   })
 }
 
 // Converts Chrome's raw entry into our own redacted structure.
-export function parseEntry(entry: HarEntry): CapturedRequest {
+export function parseEntry(entry: HarEntry, wl: WlInfo): CapturedRequest {
   const id = crypto.randomUUID()
-  saveEntry(id, entry)
-
-  // Read small JSON/text bodies now, while Chrome still has them.
   const mime = entry.response.content?.mimeType ?? ''
   const size = entry.response.content?.size ?? 0
-  if (PREFETCH_TYPES.test(mime) && size <= PREFETCH_MAX_BYTES) {
-    saveBody(id, readBody(entry))
-  }
-
+  const metadataOnly = wl.protocol === 'gl'
+  const header = (headers: Header[], name: string) =>
+    headers.find((h) => h.name.toLowerCase() === name)?.value
+  const trace = header(entry.response.headers ?? [], 'x-trace-id') ||
+    header(entry.response.headers ?? [], 'x-request-id')
+  const appCode = metadataOnly ? header(entry.request.headers ?? [], 'x-aid') : wl.appCode
   const url = redactUrl(entry.request.url)
   let host = ''
   let path = url
@@ -85,16 +84,17 @@ export function parseEntry(entry: HarEntry): CapturedRequest {
   }
 
   const requestMimeType = entry.request.postData?.mimeType ?? ''
-  const rawBody = entry.request.postData?.text
+  const rawBody = metadataOnly ? undefined : entry.request.postData?.text
   let requestBody: CapturedRequest['requestBody'] = null
   if (rawBody) {
     const redacted = redactText(rawBody, requestMimeType)
-    const limited = limit(redacted.text)
+    const limited = limit(redacted.isJson ? redacted.text : '[Non-JSON body hidden]')
     requestBody = { text: limited.text, isJson: redacted.isJson, truncated: limited.truncated }
   }
 
   return {
     id,
+    wl: { ...wl, appCode, trace },
     url,
     host,
     path,
@@ -105,25 +105,14 @@ export function parseEntry(entry: HarEntry): CapturedRequest {
     startedAt: entry.startedDateTime,
     requestHeaders: redactHeaders(entry.request.headers ?? []),
     responseHeaders: redactHeaders(entry.response.headers ?? []),
-    queryParams: redactParams(entry.request.queryString ?? []),
+    queryParams: redactParams(Array.from(new URL(entry.request.url).searchParams, ([name, value]) => ({ name, value }))),
     requestBody,
     requestMimeType,
     responseMimeType: mime,
     responseSize: size,
     timings: normaliseTimings(entry.timings),
-    body: { status: 'idle' },
+    body: metadataOnly
+      ? { status: 'unavailable', reason: 'GL · Metadata only. Binary payloads are not read.' }
+      : { status: 'loading' },
   }
-}
-
-// Used by the Response tab. Uses the pre-fetched body if there is one,
-// otherwise tries to read it now.
-export function loadResponseBody(id: string): Promise<BodyState> {
-  const prefetched = getBody(id)
-  if (prefetched) return prefetched
-
-  const entry = getEntry(id)
-  if (!entry) {
-    return Promise.resolve({ status: 'unavailable', reason: 'This request is no longer in memory.' })
-  }
-  return readBody(entry)
 }

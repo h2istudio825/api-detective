@@ -1,3 +1,4 @@
+import type { WlInfo } from "./utils/wl"
 export interface Header {
   name: string
   value: string
@@ -42,6 +43,7 @@ export interface HarEntry {
 
 // What we store and display. Already redacted.
 export interface CapturedRequest {
+  wl?: WlInfo
   id: string
   url: string
   host: string
